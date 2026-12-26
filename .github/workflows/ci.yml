@@ -58,13 +58,14 @@ jobs:
           if [ ! -f "android/build.gradle" ] && [ ! -f "android/build.gradle.kts" ]; then
             SCAFFOLD_DIR=$(mktemp -d)
             flutter create \
-              --platforms=android,web \
+              --platforms=android,ios,web \
               --org com.tradingjournal \
               --project-name trading_journal_app \
               "$SCAFFOLD_DIR/trading_journal_app"
-            mkdir -p android web
+            mkdir -p android ios web
             # Copy generated platform files without overwriting committed AndroidManifest.xml, web/index.html, or web/manifest.json
             cp -an "$SCAFFOLD_DIR/trading_journal_app/android/." android/
+            cp -an "$SCAFFOLD_DIR/trading_journal_app/ios/." ios/
             cp -an "$SCAFFOLD_DIR/trading_journal_app/web/." web/
             rm -rf "$SCAFFOLD_DIR"
           fi
@@ -91,6 +92,17 @@ jobs:
           if [ "$RC" -ne 0 ]; then
             MSG=$(tail -n 40 /tmp/pub_get.log | sed 's/\x1b\[[0-9;]*m//g' | sed 's/%/%25/g; s/\r//g' | paste -sd$'\n' - | sed ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=flutter pub get failed::$MSG"
+            exit "$RC"
+          fi
+
+      - name: Generate Android & Web launcher icons
+        run: |
+          set +e
+          dart run flutter_launcher_icons 2>&1 | tee /tmp/launcher_icons.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            MSG=$(tail -n 40 /tmp/launcher_icons.log | sed 's/\x1b\[[0-9;]*m//g' | sed 's/%/%25/g; s/\r//g' | paste -sd$'\n' - | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=flutter_launcher_icons failed::$MSG"
             exit "$RC"
           fi
 
