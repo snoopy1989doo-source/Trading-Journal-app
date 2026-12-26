@@ -1,0 +1,15 @@
+name: trading_stats
+description: Pure Dart trading statistics, partial close, planned R:R, and stop-trading calculation engine (zero UI/DB dependencies, Decimal-only money).
+version: 0.2.0
+publish_to: none
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  decimal: ^3.0.2
+  timezone: ^0.9.4
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.8
