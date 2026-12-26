@@ -4,9 +4,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_env.dart';
 
-/// Exposes [SupabaseClient] when configured, or `null` if running without anon key.
+/// Incremented whenever runtime Supabase URL/Key config is saved so
+/// [supabaseClientProvider] refreshes immediately without restarting the app.
+final supabaseConfigRevisionProvider = StateProvider<int>((ref) => 0);
+
+/// Exposes [SupabaseClient] when configured and initialized, or `null` otherwise.
 final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
-  if (!AppEnv.isSupabaseConfigured) return null;
+  ref.watch(supabaseConfigRevisionProvider);
+  if (!AppEnv.isSupabaseReady) return null;
   return Supabase.instance.client;
 });
 

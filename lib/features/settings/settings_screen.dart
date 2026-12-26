@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trading_stats/trading_stats.dart';
 
+import '../../core/config/app_env.dart';
 import '../../core/data/journal_models.dart';
 import '../../core/data/journal_providers.dart';
 import '../../core/theme/app_colors.dart';
@@ -11,6 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/state_views.dart';
 import '../auth/auth_providers.dart';
+import '../auth/auth_screen.dart';
 import 'export_service.dart';
 
 const List<String> _commonTimezones = [
@@ -42,6 +44,26 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isExporting = false;
+  bool _isRefreshing = false;
+
+  Future<void> _refreshSync() async {
+    if (_isRefreshing) return;
+    setState(() => _isRefreshing = true);
+    try {
+      await ref.read(journalDataProvider.notifier).refresh();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ซิงก์ข้อมูลล่าสุดเรียบร้อยแล้ว')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ซิงก์ข้อมูลไม่สำเร็จ: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
+  }
 
   Future<void> _exportCsv(JournalData data) async {
     if (_isExporting) return;
@@ -101,6 +123,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
     final isLocalMode = ref.watch(localModeProvider);
     final user = ref.watch(currentUserProvider);
+    ref.watch(supabaseConfigRevisionProvider);
+    final isCloudReady = AppEnv.isSupabaseReady;
     final c = context.colors;
     final text = Theme.of(context).textTheme;
 
@@ -448,12 +472,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     subtitle: Text(
                       isLocalMode
-                          ? 'ข้อมูลเก็บในเครื่องนี้เท่านั้น แนะนำให้ส่งออก JSON สำรองไว้'
+                          ? (isCloudReady
+                              ? 'ตั้งค่า Supabase Cloud แล้ว · กลับไปหน้าเข้าสู่ระบบเพื่อซิงค์คลาวด์'
+                              : 'ข้อมูลเก็บในเครื่องนี้เท่านั้น แนะนำให้เชื่อมต่อ Supabase Cloud หรือสำรอง JSON')
                           : (user?.email ?? 'เข้าสู่ระบบแล้ว'),
                       style: text.bodySmall,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    enabled: !_isRefreshing,
+                    leading: _TileIcon(
+                      icon: Icons.sync_rounded,
+                      color: c.infoAccent,
+                    ),
+                    title: const Text('ซิงก์ข้อมูลล่าสุด (Refresh Sync)'),
+                    subtitle: Text(
+                      isLocalMode
+                          ? 'โหลดข้อมูลล่าสุดจากฐานข้อมูลในเครื่อง'
+                          : 'ดึงข้อมูลล่าสุดจาก Supabase Cloud',
+                      style: text.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: _isRefreshing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            Icons.refresh_rounded,
+                            size: 20,
+                            color: c.textSecondary,
+                          ),
+                    onTap: _refreshSync,
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: _TileIcon(
+                      icon: Icons.cloud_sync_outlined,
+                      color: c.brandPrimary,
+                    ),
+                    title: Text(
+                      isCloudReady
+                          ? 'ตั้งค่า Supabase Cloud'
+                          : 'เชื่อมต่อ Supabase Cloud',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      isCloudReady
+                          ? AppEnv.supabaseUrl
+                          : 'วาง Publishable / Anon Key เพื่อเปิดใช้งานซิงค์ข้ามอุปกรณ์',
+                      style: text.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: c.textSecondary,
+                    ),
+                    onTap: () => showSupabaseSetupDialog(context, ref),
                   ),
                   const Divider(height: 1),
                   if (isLocalMode)

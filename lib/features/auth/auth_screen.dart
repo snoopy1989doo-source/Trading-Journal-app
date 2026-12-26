@@ -80,6 +80,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final authAsync = ref.watch(authControllerProvider);
     final isLoading = authAsync.isLoading;
     final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
+    ref.watch(supabaseConfigRevisionProvider);
+    final isCloudReady = AppEnv.isSupabaseReady;
 
     String? errorText;
     if (authAsync.hasError) {
@@ -148,28 +150,82 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ],
                   ),
                   const SizedBox(height: 24),
-                  if (!AppEnv.isSupabaseConfigured) ...[
+                  if (!isCloudReady) ...[
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: c.statusWarnBg,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: c.statusWarn),
                       ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.cloud_off_rounded,
+                                color: c.statusWarn,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'ยังไม่ได้เชื่อมต่อ Supabase Cloud — วาง Publishable / Anon Key เพื่อเปิดใช้งานล็อกอินและซิงค์ข้ามอุปกรณ์',
+                                  style: text.bodySmall?.copyWith(
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: isLoading
+                                ? null
+                                : () => showSupabaseSetupDialog(context, ref),
+                            icon: const Icon(Icons.cloud_sync_outlined, size: 18),
+                            label: const Text('ตั้งค่าการเชื่อมต่อ Supabase Cloud'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.bgSurface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.borderSubtle),
+                      ),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
-                            Icons.info_outline_rounded,
-                            color: c.statusWarn,
-                            size: 20,
+                            Icons.cloud_done_outlined,
+                            color: c.infoAccent,
+                            size: 18,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'ยังไม่ได้ใส่ SUPABASE_ANON_KEY ใน env.json — ใส่คีย์แล้วรันด้วย --dart-define-from-file=env.json เพื่อเปิดใช้งานล็อกอินจริง',
-                              style: text.bodySmall?.copyWith(color: c.textPrimary),
+                              'เชื่อมต่อ Supabase Cloud แล้ว',
+                              style: text.bodySmall?.copyWith(
+                                color: c.textPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
+                          ),
+                          TextButton(
+                            onPressed: isLoading
+                                ? null
+                                : () => showSupabaseSetupDialog(context, ref),
+                            child: const Text('ตั้งค่า'),
                           ),
                         ],
                       ),
@@ -376,4 +432,124 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       ),
     );
   }
+}
+
+/// Interactive dialog allowing users to paste their Supabase Publishable / Anon Key
+/// directly inside the installed APK without embedding secrets in git (Spec §0 & §10).
+Future<bool> showSupabaseSetupDialog(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final urlCtrl = TextEditingController(text: AppEnv.supabaseUrl);
+  final keyCtrl = TextEditingController(
+    text: AppEnv.hasSavedOverride ? AppEnv.supabaseAnonKey : '',
+  );
+  final wasAlreadyInitialized = AppEnv.isSupabaseReady;
+  String? errorMsg;
+  bool isSaving = false;
+
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('ตั้งค่าการเชื่อมต่อ Supabase Cloud'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'วาง Publishable / Anon Key จากโปรเจกต์ Supabase ของคุณเพื่อเปิดใช้งานล็อกอินและซิงค์ข้อมูลข้ามอุปกรณ์ (ห้ามใช้ service_role หรือ secret key)',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: urlCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Supabase Project URL',
+                  hintText: AppEnv.defaultSupabaseUrl,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: keyCtrl,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Publishable / Anon Key',
+                  helperText: 'Project Settings → API Keys → Publishable / anon public',
+                ),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorMsg!,
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: ctx.colors.statusHit),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: isSaving ? null : () => Navigator.pop(ctx, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            onPressed: isSaving
+                ? null
+                : () async {
+                    setDialogState(() {
+                      errorMsg = null;
+                      isSaving = true;
+                    });
+                    try {
+                      await AppEnv.saveOverrides(
+                        url: urlCtrl.text,
+                        anonKey: keyCtrl.text,
+                      );
+                      ref.read(supabaseConfigRevisionProvider.notifier).state++;
+                      if (ctx.mounted) Navigator.pop(ctx, true);
+                    } catch (e) {
+                      setDialogState(() {
+                        isSaving = false;
+                        errorMsg = e is FormatException
+                            ? e.message
+                            : 'เชื่อมต่อไม่สำเร็จ: $e';
+                      });
+                    }
+                  },
+            child: isSaving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('บันทึกและเชื่อมต่อ'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  urlCtrl.dispose();
+  keyCtrl.dispose();
+
+  if (saved == true && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          wasAlreadyInitialized
+              ? 'บันทึกการตั้งค่า Supabase แล้ว (รีสตาร์ทแอปหากเปลี่ยนโปรเจกต์)'
+              : 'เชื่อมต่อ Supabase Cloud สำเร็จ พร้อมเข้าสู่ระบบแล้ว',
+        ),
+      ),
+    );
+  }
+
+  return saved == true;
 }

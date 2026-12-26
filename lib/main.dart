@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest.dart' as tz;
 
 import 'core/config/app_env.dart';
@@ -11,13 +10,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tz.initializeTimeZones();
 
-  if (AppEnv.isSupabaseConfigured) {
-    await Supabase.initialize(
-      url: AppEnv.supabaseUrl,
-      // ignore: deprecated_member_use
-      anonKey: AppEnv.supabaseAnonKey,
-    );
-  }
+  await AppEnv.loadSavedOverrides();
+  await AppEnv.ensureSupabaseInitialized();
 
   runApp(const ProviderScope(child: TradingJournalApp()));
 }

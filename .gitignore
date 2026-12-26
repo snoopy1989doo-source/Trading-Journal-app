@@ -12,7 +12,9 @@ GoogleService-Info.plist
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
+# Build outputs & local installers
 build/
+*.apk
 *.iml
 *.ipr
 *.iws
