@@ -14,6 +14,7 @@ Future<void> main() async {
   if (AppEnv.isSupabaseConfigured) {
     await Supabase.initialize(
       url: AppEnv.supabaseUrl,
+      // ignore: deprecated_member_use
       anonKey: AppEnv.supabaseAnonKey,
     );
   }

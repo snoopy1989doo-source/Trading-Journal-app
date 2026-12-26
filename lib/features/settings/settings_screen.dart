@@ -635,7 +635,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (ctx.mounted) {
                       Navigator.pop(ctx);
                     }
-                    if (mounted) {
+                    if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('บันทึกตั้งค่าการเทรดแล้ว')),
                       );

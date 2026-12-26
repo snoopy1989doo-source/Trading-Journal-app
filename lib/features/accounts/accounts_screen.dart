@@ -421,7 +421,7 @@ class AccountsScreen extends ConsumerWidget {
     final amountCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     String selectedAccountId = data.activeAccounts.first.id;
-    DateTime selectedTime = DateTime.now();
+    final DateTime selectedTime = DateTime.now();
 
     await showModalBottomSheet<void>(
       context: context,

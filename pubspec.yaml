@@ -1,7 +1,7 @@
 name: trading_journal_app
 description: Trading Journal List — Forex trading journal & discipline analytics (XM / MT5 / USD).
 publish_to: 'none'
-version: 1.0.0+10
+version: 1.0.1+11
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

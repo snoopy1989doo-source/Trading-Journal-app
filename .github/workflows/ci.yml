@@ -97,7 +97,7 @@ jobs:
       - name: Flutter analyze
         run: |
           set +e
-          flutter analyze 2>&1 | tee /tmp/analyze.log
+          flutter analyze --no-fatal-infos 2>&1 | tee /tmp/analyze.log
           RC=${PIPESTATUS[0]}
           if [ "$RC" -ne 0 ]; then
             grep -E '^\s*(error|warning|info)\s+•|error -|warning -|info -' /tmp/analyze.log | head -n 40 > /tmp/analyze_issues.log

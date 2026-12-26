@@ -1,4 +1,4 @@
-library trading_stats;
+library;
 
 export 'src/models.dart';
 export 'src/decimal_utils.dart';
