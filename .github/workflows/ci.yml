@@ -1,4 +1,4 @@
-name: Flutter CI & Android Build
+name: Flutter CI, Android APK & Web Build
 
 on:
   push:
@@ -6,21 +6,135 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  analyze_and_test:
+  build_and_test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - run: flutter pub get
-      - run: flutter analyze --fatal-infos
-      - run: flutter test
-      - name: Verify no double used for money in stats module
+
+      - name: Analyze & test packages/trading_stats
+        working-directory: packages/trading_stats
         run: |
-          if [ -d "lib/core/stats" ]; then
-            echo "Stats module present"
+          dart pub get
+          dart analyze --fatal-infos
+          dart test
+
+      - name: Verify zero double money violations in packages/trading_stats
+        run: |
+          set -euo pipefail
+          # 1. Core money/data models & close helpers must never use double
+          if grep -En '\bdouble\b' packages/trading_stats/lib/src/models.dart packages/trading_stats/lib/src/close_helper.dart | grep -Ev ':[0-9]+:\s*//' ; then
+            echo "ERROR: Found double in money models or close helper!"
+            exit 1
           fi
+          # 2. No money-related field/variable/return may use double anywhere in trading_stats/lib
+          if grep -rnEPi '\bdouble\??\s+[A-Za-z0-9_]*(pnl|balance|equity|deposit|withdraw|commission|swap|fee|cost|usd|amount|price|money|profit(?!Factor)|loss|risk(?!Pct)|drawdown(?!Pct)|avgWin|avgLoss|expectancyUsd|dailyLoss|volume|lot)\b' packages/trading_stats/lib/ | grep -Ev ':[0-9]+:\s*//' ; then
+            echo "ERROR: Found double used for a money value in packages/trading_stats!"
+            exit 1
+          fi
+          echo "Verified: zero double money violations in packages/trading_stats."
+
+      - name: Ensure Android & Web platform files exist
+        run: |
+          set -euo pipefail
+          if [ ! -f "android/build.gradle" ] && [ ! -f "android/build.gradle.kts" ]; then
+            SCAFFOLD_DIR=$(mktemp -d)
+            flutter create \
+              --platforms=android,web \
+              --org com.tradingjournal \
+              --project-name trading_journal_app \
+              "$SCAFFOLD_DIR/trading_journal_app"
+            mkdir -p android web
+            # Copy generated platform files without overwriting committed AndroidManifest.xml, web/index.html, or web/manifest.json
+            cp -an "$SCAFFOLD_DIR/trading_journal_app/android/." android/
+            cp -an "$SCAFFOLD_DIR/trading_journal_app/web/." web/
+            rm -rf "$SCAFFOLD_DIR"
+          fi
+          if [ -f "android/gradlew" ]; then
+            chmod +x android/gradlew
+          fi
+
+      - name: Verify AndroidManifest.xml configuration
+        run: |
+          set -euo pipefail
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          test -f "$MANIFEST"
+          grep -q 'android.permission.INTERNET' "$MANIFEST"
+          grep -q 'android:label="Trading Journal List"' "$MANIFEST"
+          grep -q 'android:scheme="io.tradingjournal.app"' "$MANIFEST"
+          grep -q 'android:host="login-callback"' "$MANIFEST"
+          echo "Verified: AndroidManifest.xml has INTERNET permission, Trading Journal List label, and io.tradingjournal.app://login-callback/ deep link."
+
+      - name: Flutter pub get, analyze & test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build installable Android APK (release)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=()
+          if [ -n "$SUPABASE_URL" ]; then
+            DART_DEFINES+=(--dart-define="SUPABASE_URL=$SUPABASE_URL")
+          fi
+          if [ -n "$SUPABASE_ANON_KEY" ]; then
+            DART_DEFINES+=(--dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY")
+          fi
+          flutter build apk --release "${DART_DEFINES[@]}"
+
+      - name: Build Web (release)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=()
+          if [ -n "$SUPABASE_URL" ]; then
+            DART_DEFINES+=(--dart-define="SUPABASE_URL=$SUPABASE_URL")
+          fi
+          if [ -n "$SUPABASE_ANON_KEY" ]; then
+            DART_DEFINES+=(--dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY")
+          fi
+          flutter build web --release "${DART_DEFINES[@]}"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: trading-journal-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload Web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: trading-journal-web
+          path: build/web
+          if-no-files-found: error
+
+      - name: Attach APK to GitHub Release on v* tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            build/app/outputs/flutter-apk/app-release.apk

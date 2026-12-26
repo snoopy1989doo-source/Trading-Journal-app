@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_env.dart';
+import '../../core/data/journal_providers.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import 'auth_providers.dart';
@@ -351,6 +352,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                       .signInWithGoogle(),
                               icon: const Icon(Icons.login_rounded, size: 20),
                               label: const Text('ดำเนินการต่อด้วย Google'),
+                            ),
+                            const SizedBox(height: 10),
+                            TextButton.icon(
+                              onPressed: isLoading
+                                  ? null
+                                  : () {
+                                      ref.read(localModeProvider.notifier).state = true;
+                                    },
+                              icon: const Icon(Icons.phone_android_rounded, size: 18),
+                              label: const Text('ใช้งานโหมดออฟไลน์บนเครื่องนี้ทันที'),
                             ),
                           ],
                         ),
