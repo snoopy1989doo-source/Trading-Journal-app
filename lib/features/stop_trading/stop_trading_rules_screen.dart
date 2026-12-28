@@ -10,6 +10,8 @@ import '../../core/utils/formatters.dart';
 import '../../core/widgets/state_views.dart';
 import 'stop_trading_banner.dart';
 
+enum _DeleteRuleChoice { nextPeriod, immediate }
+
 class StopTradingRulesScreen extends ConsumerStatefulWidget {
   const StopTradingRulesScreen({super.key});
 
@@ -86,7 +88,10 @@ class _StopTradingRulesScreenState
                 label: const Text('เพิ่ม / แก้ไขกฎหยุดเทรด'),
               ),
               const SizedBox(height: 20),
-              Text('กฎที่กำลังใช้งาน (${status.evaluations.length})', style: text.titleMedium),
+              Text(
+                'กฎที่กำลังใช้งาน (${status.evaluations.length})',
+                style: text.titleMedium,
+              ),
               const SizedBox(height: 10),
               if (status.evaluations.isEmpty)
                 Card(
@@ -119,37 +124,78 @@ class _StopTradingRulesScreenState
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Card(
-                      child: ListTile(
-                        title: Text(
-                          '${limitPeriodThai(ev.rule.period)} · ${limitKindThai(ev.rule.kind)}',
-                          style: text.titleMedium,
-                        ),
-                        subtitle: Text(
-                          'เกณฑ์: $valueText${ev.remainingLossUsd != null ? ' · เหลือขาดทุนได้อีก ${AppFormatters.usd(ev.remainingLossUsd)}' : ''}',
-                          style: text.bodySmall,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: badgeColor),
-                              ),
-                              child: Text(
-                                statusLabel,
-                                style: text.labelMedium?.copyWith(
-                                  color: badgeColor,
-                                  fontWeight: FontWeight.w700,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${limitPeriodThai(ev.rule.period)} · ${limitKindThai(ev.rule.kind)}',
+                                    style: text.titleMedium,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: badgeColor.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: badgeColor),
+                                  ),
+                                  child: Text(
+                                    statusLabel,
+                                    style: text.labelMedium?.copyWith(
+                                      color: badgeColor,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: 'ปิดกฎนี้',
-                              onPressed: () => _disableRule(context, ev.rule),
-                              icon: Icon(Icons.block_rounded, size: 18, color: c.textMuted),
+                            const SizedBox(height: 4),
+                            Text(
+                              'เกณฑ์: $valueText${ev.remainingLossUsd != null ? ' · เหลือขาดทุนได้อีก ${AppFormatters.usd(ev.remainingLossUsd)}' : ''}',
+                              style: text.bodySmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'แก้ไขกฎ',
+                                  onPressed: () => _showRuleEditor(
+                                    context,
+                                    data,
+                                    accId,
+                                    initialRule: ev.rule,
+                                  ),
+                                  icon: Icon(
+                                    Icons.edit_outlined,
+                                    size: 19,
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'ลบ / ปิดกฎนี้',
+                                  onPressed: () =>
+                                      _deleteOrDisableRule(context, ev.rule),
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 19,
+                                    color: c.textMuted,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -182,10 +228,13 @@ class _StopTradingRulesScreenState
     );
   }
 
-  Future<void> _disableRule(BuildContext context, TradingLimitRule rule) async {
+  Future<void> _deleteOrDisableRule(
+    BuildContext context,
+    TradingLimitRule rule,
+  ) async {
     final loc = ref.read(displayLocationProvider);
     final now = DateTime.now().toUtc();
-    final eff = StopTradingCalculator.computeEffectiveFrom(
+    final nextEff = StopTradingCalculator.computeEffectiveFrom(
       existingRule: rule,
       newValue: rule.value,
       newEnabled: false,
@@ -194,20 +243,87 @@ class _StopTradingRulesScreenState
       location: loc,
     );
 
-    final ok = await showDialog<bool>(
+    _DeleteRuleChoice selected = _DeleteRuleChoice.nextPeriod;
+
+    final choice = await showDialog<_DeleteRuleChoice>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ปิดกฎหยุดเทรด'),
-        content: Text(
-          'การปิดกฎถือเป็นการผ่อนปรน จะมีผลตั้งแต่ ${AppFormatters.thaiDateTime(eff, loc)} (ระหว่างช่วงนี้กฎเดิมยังคงทำงานอยู่)',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ยกเลิก')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ยืนยัน')),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final c = ctx.colors;
+          final text = Theme.of(ctx).textTheme;
+          return AlertDialog(
+            title: const Text('ลบ / ปิดกฎหยุดเทรด'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${limitPeriodThai(rule.period)} · ${limitKindThai(rule.kind)}',
+                    style: text.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      selected == _DeleteRuleChoice.nextPeriod
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: selected == _DeleteRuleChoice.nextPeriod
+                          ? c.brandPrimary
+                          : c.textSecondary,
+                    ),
+                    title: const Text('ปิดกฎตามวินัย (มีผลช่วงถัดไป)'),
+                    subtitle: Text(
+                      'มีผลตั้งแต่ ${AppFormatters.thaiDateTime(nextEff, loc)} (ระหว่างช่วงนี้กฎเดิมยังคงทำงานอยู่)',
+                      style: text.bodySmall,
+                    ),
+                    onTap: () => setDialogState(
+                      () => selected = _DeleteRuleChoice.nextPeriod,
+                    ),
+                  ),
+                  const Divider(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      selected == _DeleteRuleChoice.immediate
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: selected == _DeleteRuleChoice.immediate
+                          ? c.brandPrimary
+                          : c.textSecondary,
+                    ),
+                    title: const Text('ลบกฎทันที (กรณีตั้งผิด)'),
+                    subtitle: Text(
+                      'ปิดกฎและนำออกจากรายการทันที',
+                      style: text.bodySmall,
+                    ),
+                    onTap: () => setDialogState(
+                      () => selected = _DeleteRuleChoice.immediate,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, null),
+                child: const Text('ยกเลิก'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, selected),
+                child: const Text('ยืนยัน'),
+              ),
+            ],
+          );
+        },
       ),
     );
-    if (ok == true) {
+
+    if (choice != null) {
+      final effectiveFrom = choice == _DeleteRuleChoice.immediate
+          ? DateTime.now().toUtc()
+          : nextEff;
       await ref.read(journalDataProvider.notifier).runMutation(
             (repo) => repo.insertTradingLimit(
               accountId: rule.accountId,
@@ -216,7 +332,7 @@ class _StopTradingRulesScreenState
               value: rule.value,
               enabled: false,
               warnAtPct: rule.warnAtPct,
-              effectiveFrom: eff,
+              effectiveFrom: effectiveFrom,
             ),
           );
     }
@@ -225,12 +341,18 @@ class _StopTradingRulesScreenState
   Future<void> _showRuleEditor(
     BuildContext context,
     JournalData data,
-    String accountId,
-  ) async {
-    LimitPeriod period = LimitPeriod.day;
-    LimitKind kind = LimitKind.lossPct;
-    final valCtrl = TextEditingController(text: '3.0');
-    final warnCtrl = TextEditingController(text: '80');
+    String accountId, {
+    TradingLimitRule? initialRule,
+  }) async {
+    LimitPeriod period = initialRule?.period ?? LimitPeriod.day;
+    LimitKind kind = initialRule?.kind ?? LimitKind.lossPct;
+    final valCtrl = TextEditingController(
+      text: initialRule?.value.toString() ?? '3.0',
+    );
+    final warnCtrl = TextEditingController(
+      text: (initialRule?.warnAtPct ?? 80).toString(),
+    );
+    bool applyImmediately = false;
     final loc = ref.read(displayLocationProvider);
 
     await showModalBottomSheet<void>(
@@ -244,7 +366,13 @@ class _StopTradingRulesScreenState
             evalAt: now,
             allRules: data.rules,
           );
-          final existing = active.where((r) => r.period == period && r.kind == kind).firstOrNull;
+          TradingLimitRule? existing;
+          for (final r in active) {
+            if (r.period == period && r.kind == kind) {
+              existing = r;
+              break;
+            }
+          }
           final parsedVal = Decimal.tryParse(valCtrl.text.trim());
 
           final effPreview = parsedVal != null && parsedVal > Decimal.zero
@@ -270,7 +398,11 @@ class _StopTradingRulesScreenState
           );
 
           final previewUsd = (kind == LimitKind.lossPct && parsedVal != null)
-              ? DecimalUtils.divideDecimal(b0 * parsedVal, DecimalUtils.hundred, scale: 2)
+              ? DecimalUtils.divideDecimal(
+                  b0 * parsedVal,
+                  DecimalUtils.hundred,
+                  scale: 2,
+                )
               : null;
 
           return Padding(
@@ -285,13 +417,21 @@ class _StopTradingRulesScreenState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('ตั้งค่ากฎหยุดเทรด', style: Theme.of(ctx).textTheme.titleLarge),
+                  Text(
+                    initialRule != null ? 'แก้ไขกฎหยุดเทรด' : 'ตั้งค่ากฎหยุดเทรด',
+                    style: Theme.of(ctx).textTheme.titleLarge,
+                  ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<LimitPeriod>(
                     initialValue: period,
                     decoration: const InputDecoration(labelText: 'ช่วงเวลา'),
                     items: LimitPeriod.values
-                        .map((p) => DropdownMenuItem(value: p, child: Text(limitPeriodThai(p))))
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p,
+                            child: Text(limitPeriodThai(p)),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) => setState(() => period = v!),
                   ),
@@ -300,18 +440,26 @@ class _StopTradingRulesScreenState
                     initialValue: kind,
                     decoration: const InputDecoration(labelText: 'ชนิดกฎ'),
                     items: LimitKind.values
-                        .map((k) => DropdownMenuItem(value: k, child: Text(limitKindThai(k))))
+                        .map(
+                          (k) => DropdownMenuItem(
+                            value: k,
+                            child: Text(limitKindThai(k)),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) => setState(() => kind = v!),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: valCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                       labelText: kind == LimitKind.lossPct
                           ? 'ค่าลิมิต (%)'
-                          : (kind == LimitKind.lossUsd ? 'ค่าลิมิต (USD)' : 'จำนวนไม้'),
+                          : (kind == LimitKind.lossUsd
+                              ? 'ค่าลิมิต (USD)'
+                              : 'จำนวนไม้'),
                       helperText: previewUsd != null
                           ? '= ${AppFormatters.usd(previewUsd)} จากฐานปัจจุบัน (${AppFormatters.usd(b0)})'
                           : null,
@@ -323,21 +471,38 @@ class _StopTradingRulesScreenState
                     TextField(
                       controller: warnCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'เตือนสีเหลืองเมื่อถึง (% ของลิมิต)'),
+                      decoration: const InputDecoration(
+                        labelText: 'เตือนสีเหลืองเมื่อถึง (% ของลิมิต)',
+                      ),
                     ),
                   ],
                   if (effPreview != null) ...[
                     const SizedBox(height: 12),
                     Text(
-                      isImmediate
-                          ? 'จะมีผลทันที (เข้มขึ้นหรือเปิดกฎใหม่)'
+                      isImmediate || applyImmediately
+                          ? 'จะมีผลทันที'
                           : 'จะมีผลตั้งแต่ ${AppFormatters.thaiDateTime(effPreview, loc)} (ผ่อนปรนลิมิต)',
                       style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: isImmediate
+                            color: (isImmediate || applyImmediately)
                                 ? ctx.colors.brandPrimary
                                 : ctx.colors.statusWarn,
                           ),
                     ),
+                    if (!isImmediate) ...[
+                      const SizedBox(height: 4),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: applyImmediately,
+                        onChanged: (v) =>
+                            setState(() => applyImmediately = v ?? false),
+                        title: const Text('มีผลทันที (กรณีตั้งค่าผิด)'),
+                        subtitle: Text(
+                          'ค่าเริ่มต้นตามวินัยจะมีผลในรอบถัดไป',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 20),
                   FilledButton(
@@ -345,14 +510,20 @@ class _StopTradingRulesScreenState
                       final v = Decimal.tryParse(valCtrl.text.trim());
                       if (v == null || v <= Decimal.zero) return;
                       final warn = int.tryParse(warnCtrl.text.trim()) ?? 80;
-                      final eff = StopTradingCalculator.computeEffectiveFrom(
+                      final saveNow = DateTime.now().toUtc();
+                      final computedEff =
+                          StopTradingCalculator.computeEffectiveFrom(
                         existingRule: existing,
                         newValue: v,
                         newEnabled: true,
                         period: period,
-                        now: DateTime.now().toUtc(),
+                        now: saveNow,
                         location: loc,
                       );
+                      final eff =
+                          (computedEff.isAfter(saveNow) && applyImmediately)
+                              ? saveNow
+                              : computedEff;
                       await ref.read(journalDataProvider.notifier).runMutation(
                             (repo) => repo.insertTradingLimit(
                               accountId: accountId,
@@ -375,5 +546,8 @@ class _StopTradingRulesScreenState
         },
       ),
     );
+
+    valCtrl.dispose();
+    warnCtrl.dispose();
   }
 }

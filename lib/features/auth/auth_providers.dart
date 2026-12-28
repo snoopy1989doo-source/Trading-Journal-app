@@ -94,6 +94,9 @@ class AuthController extends AsyncNotifier<void> {
       await client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: kIsWeb ? null : 'io.tradingjournal.app://login-callback/',
+        authScreenLaunchMode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
       );
     });
   }
